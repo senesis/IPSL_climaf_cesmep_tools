@@ -63,7 +63,8 @@ fi
 mkdir -p logs
 
 # Mamba base
-PATH=$dir/../mambaforge/bin:$PATH
+PATH=$mamba_dir/bin:$PATH
+
 
 if [ "$create" != no ]; then
     if [ "$create" = yes ]; then

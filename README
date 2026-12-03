@@ -16,8 +16,10 @@ S.Sénési 07/2022 - 01/2023
 ------------------------------------
 Notes :
   - all scripts have an inline doc
-  - scripts generally receive their parameters as environment variables, but have default values
-  - main script is install_all.sh; it also installs and tests a CliMAF version, and provides a version of setenv_C-ESM-EP.sh
+  - scripts generally receive their parameters as environment variables, but
+    have default values
+  - main script is install_all.sh; it also installs and tests a CliMAF version,
+    and provides a version of setenv_C-ESM-EP.sh
 
 test_install.sh : a way to test installing all components, in a test location;
 		  it calls install_all.sh (see below)

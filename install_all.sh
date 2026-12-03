@@ -28,11 +28,18 @@
 # as sub-directores of test_install_dir
 
 # env_label, if not exported, is set as the current date
-# climaf_label, if not exported, is set as $climaf_branch (the label of the branch/tag to install)
+
+# climaf_label, if not exported, is set as $climaf_branch
+# (the label of the branch/tag to install)
 
 # Any of the three steps (CliMAF install, C-ESM-EP install, conda
-# environment creation) can be skipped using parameters
-# climaf_install, cesmep_install and env_install.
+# environment creation) can be skipped using env variables
+# climaf_install, cesmep_install and env_install (values
+# can be 'yes'(default) or anything else (meaning 'no'))
+
+# Env variable 'env_create' can be 'no', 'yes', or 'add'. 'add' is used
+# for complementing an existing environment (e.g. by providing a value
+# in env variable 'modules'); in that case, 'env_install' shoud be 'yes'
 
 # Created files and dirs are made writeable by the group, except if
 # $writeable is set to no
@@ -65,12 +72,10 @@ else
     climaf_dir=$test_install_dir/climaf_installs
 fi
     
-# Should we test CliMAF
-climaf_test=${climaf_test:-yes}
-
 # Where should we put the module activating this CliMAF environment
+module_ref_dir=/net/nfs/tools/Users/SU/modulefiles/jservon/climaf/
 if [ -z $test_install_dir ] || [ $module_dir ]; then 
-    module_dir=${module_dir:-/net/nfs/tools/Users/SU/modulefiles/jservon/climaf/}
+    module_dir=${module_dir:-$module_ref_dir}
 else
     module_dir=$test_install_dir/modules
 fi
@@ -86,14 +91,19 @@ fi
 # (used in notebook scripts)
 user_ports=/net/nfs/tools/Users/SU/jservon/notebook_user_port.txt
 
-# Should we actually install and test CliMAF
+# Should we actually install (and possibly test) CliMAF
 climaf_install=${climaf_install:-yes}
+
+# Should we test CliMAF. By default, yes iff we install CliMAF
+climaf_test=${climaf_test:-$climaf_install}
 
 # 2- About the conda environment
 ########################################
 # Which conda is used (through a module) and where is its base environment
 conda_module=${conda_module:-anaconda3-py/2021.11}
 conda_dir=${conda_dir:-/net/nfs/tools/python-anaconda/Anaconda3-2021.11/}
+# We need a mamba
+export mamba_dir=${mamba_dir:-/net/nfs/tools/Users/SU/jservon/mambaforge}
 
 # The label for the created conda_environment
 env_label=${env_label:-$(date +%Y%m%d)}
@@ -146,7 +156,10 @@ bin_dir=$(mkdir -p $bin_dir ; cd $bin_dir; pwd)
 
 env_path=$env_dir/$env_label
 module_path=$module_dir/env${env_label}_climaf${climaf_label}
+module_ref_path=$module_ref_dir/env${env_label}_climaf${climaf_label}
 nb_path=$bin_dir/notebook_env${env_label}_climaf${climaf_label}
+
+export create=${env_create:-$env_install}
 
 if [ $env_install = yes ] ; then 
     echo -e "\tCreating or complementing conda environment $env_label - this may take quite a while"
@@ -155,7 +168,7 @@ if [ $env_install = yes ] ; then
     
     # Init variables for swiss_knife.sh
     export ANA=$conda_module  where=$env_dir python="python=3.10" channels="-c conda-forge -c r"
-    export env=$env_label create=${env_create:-yes} install=yes 
+    export env=$env_label install=yes 
 
     # Source list of packages/modules if not set through an env. variable
     [ -z "$modules" ] && . $dir/liste_modules.sh
@@ -166,7 +179,7 @@ if [ $env_install = yes ] ; then
     [ $? -ne 0 ] && echo "Issue when creating the conda environment - see $log" && exit 1
     
     # Copy packages list in the environment root dir
-    if [ $env_create = yes ] ; then 
+    if [ $create = yes ] ; then 
 	echo "modules=\"$modules\"" > $env_path/packages_list
     else
 	echo "modules=\"$modules\"" >> $env_path/packages_list
@@ -214,7 +227,7 @@ if [ $climaf_install = yes ] ; then
     #
 fi
 
-if [ $climaf_install = yes ] || [ $env_install = yes -a $env_create != add ] ; then 
+if [ $climaf_install = yes ] || [ $env_install = yes -a ${env_create:-no} != add ] ; then 
     echo -e "\tCreating the module file for the new CliMAF environment, at \n\t\t$module_path "
     sed -e "s^CLIMAF_DIR^${climaf_dir}/${climaf_label}^g" -e "s^CONDA_ENV^${env_path}^g" \
 	-e "s^CONDA_DIR^$conda_dir^g" -e "s^BIN_DIR^$bin_dir^g" -e "s^CLIMAF_LABEL^$climaf_label^g" \
@@ -226,6 +239,9 @@ if [ $climaf_install = yes ] || [ $env_install = yes -a $env_create != add ] ; t
 	$dir/climaf_notebook_template > $nb_path
     chmod +x $nb_path
     [ $writeable = yes ] && chmod -f g+w $nb_path 2>/dev/null
+else
+    echo Will copy existing CliMAF module at $module_path
+    cp $module_ref_path $module_path
 fi
 
 if [ $cesmep_install = yes ] ; then
