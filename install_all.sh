@@ -41,18 +41,27 @@
 # for complementing an existing environment (e.g. by providing a value
 # in env variable 'modules'); in that case, 'env_install' shoud be 'yes'
 
+# Setting environment variablle 'do_env_test' to anything but 'yes' will
+# shortcut the tests done when building the conda environment, and hence
+# will must shorten that phase
+
 # Created files and dirs are made writeable by the group, except if
 # $writeable is set to no
 writeable=${writeable:-yes}
 
-[ ${setx:-no} = yes ] && set -x
+setx=${setx:-no}
+[ $setx = yes ] && set -x
 
 if [[ $(uname -n) != spirit* ]] ; then 
     echo "This script is yet validated only on Spirit; carrying on at your own risks"
 fi
 
-if [ ! -z $test_install_dir ] ; then mkdir -p $test_install_dir ; fi
+if [ ! -z $test_install_dir ] ; then
+    mkdir -p $test_install_dir
+    test_install_dir=$(cd $test_install_dir; pwd)
+fi
 
+#####################################
 # 1- About CliMAF
 #####################################
 # Where to get CliMAF from
@@ -60,7 +69,7 @@ climaf_repository=${climaf_repository:-https://github.com/rigoudyg/climaf}
 
 # The name of the CliMAF branch we will use, or the name of a tag
 #climaf_branch=${climaf_branch:-run_cesmep_on_spirit_and_at_TGCC}
-climaf_branch=${climaf_branch:-spirit_0_maintenance}
+climaf_branch=${climaf_branch:-master}
 
 # climaf_label can be chosen freely; defaults to climaf branch name
 climaf_label=${climaf_label:-${climaf_branch}}
@@ -97,6 +106,7 @@ climaf_install=${climaf_install:-yes}
 # Should we test CliMAF. By default, yes iff we install CliMAF
 climaf_test=${climaf_test:-$climaf_install}
 
+#####################################
 # 2- About the conda environment
 ########################################
 # Which conda is used (through a module) and where is its base environment
@@ -117,6 +127,7 @@ fi
 # Should we actually create or update this environment
 env_install=${env_install:-yes}
 
+#####################################
 # 3- About C-ESM-EP
 ###########################################
 # Where to get C-ESM-EP from
@@ -125,28 +136,37 @@ cesmep_repository=${cesmep_repository:-https://github.com/jservonnat/C-ESM-EP}
 # Which branch (or tag) of C-ESM-EP repository should be used for test
 cesmep_branch=${cesmep_branch:-spirit}
 
-# Provide a directory for installing C-ESM-EP. It will hold a useful
-# setenv_C-ESM-EP.sh, that invokes the relevant module 
-cesmep_dir=${cesmep_dir:-${test_install_dir:-.}/cesmep_test}
-
-# If you set CESMEP_CLIMAF_CACHE to the empty string, your standard
-# climaf_cache will be used. Take care that this may pollute the test
-# with results from another CliMAF code.
-CESMEP_CLIMAF_CACHE=${CESMEP_CLIMAF_CACHE:-/scratchu/$USER/cesmep_test_cache}
-
-# Should we actually install and test CESMEP. If yes, provide details
+# Should we actually install CESMEP. If yes provide a
+# directory for installing C-ESM-EP. It will hold a useful
+# setenv_C-ESM-EP.sh, that invokes the relevant module
 cesmep_install=${cesmep_install:-yes}
+# Where to install C-ESM-EP directory
+if [ -z $test_install_dir ] || [ $cesmep_dir ] ; then 
+    cesmep_dir=${cesmep_dir:-/net/nfs/tools/Users/SU/jservon/cesmep_installs}
+else
+    cesmep_dir=$test_install_dir/cesmep_installs
+fi
+cesmep_dir=$cesmep_dir/$cesmep_branch
+
+# Should we actually test CESMEP. If yes provide details
+cesmep_test=${cesmep_test:-no}
 reference_comparison=ref_comparison
 reference_results=TBD
 email=${email:-jerome.servonnat@lsce.ipsl.fr}
+# You may control which CliMAF cache will be used for CESMEP tests, by
+# setting 'cesmep_test_climaf_cache' but rather let a default
+# dedicated one be used. It is up to you to clean it before tests
+CESMEP_CLIMAF_CACHE=${cesmep_test_climaf_cache:-/scratchu/$USER/cesmep_test_cache}
+
 #---------------------------------------------------------------------------------------------
 # END of script parameters
 #---------------------------------------------------------------------------------------------
 
-[ ${setx:-no} = yes ] && set +x
+[ $setx = yes ] && set +x
 module -s purge
-[ ${setx:-no} = yes ] && set -x
+[ $setx = yes ] && set -x
 
+cwd=$(pwd)
 dir=$(cd $(dirname $0); pwd); export dir
 env_dir=$(mkdir -p $env_dir ; cd $env_dir; pwd)
 cesmep_dir=$(mkdir -p $cesmep_dir ; cd $cesmep_dir; pwd)
@@ -172,7 +192,7 @@ if [ $env_install = yes ] ; then
 
     # Source list of packages/modules if not set through an env. variable
     [ -z "$modules" ] && . $dir/liste_modules.sh
-    export do_test
+    export do_test=$do_env_test
     # Use bash -i so that 'conda activate' works
     bash -i $dir/swiss_knife.sh "$modules" > $log 2>&1
 
@@ -194,34 +214,33 @@ if [ $climaf_install = yes ] ; then
     echo -e "\tInstalling Climaf branch or tag $climaf_branch at: "
     echo -e "\t\t$climaf_dir/$climaf_label"
     #echo "------------------------------------------------------------------------------------------"
-    bin_dir=$(mkdir -p $bin_dir; cd $bin_dir; pwd)
     log=$(pwd)/climaf_install.log
     cd $climaf_dir
     rm -fR $climaf_label
     git clone -b $climaf_branch $climaf_repository ${climaf_label} > $log 2>&1
     [ $? -ne 0 ] && echo "Issue cloning CliMAF - See $log" && exit 1
     [ $writeable = yes ] && chmod -f -R g+w $climaf_label 2>/dev/null
-
+    
     if [ $climaf_test = yes ] ; then 
 	echo -e -n "\t\tInstall done, beginning test; in case of failure, look at ~/tmp/tests ..."
 	test_modules="netcdfbasics period cache classes functions operators standard_operators "
 	test_modules="$test_modules operators_derive operators_scripts cmacro driver dataloc "
 	test_modules="$test_modules find_files html example_data_retrieval mcdo"
 	graphic_modules="example_data_plot example_index_html" 
-	[ ${setx:-no} = yes ] && set +x
+	[ $setx = yes ] && set +x
 	module load $conda_module 
 	conda deactivate 
 	conda activate $env_path || (echo "Issue activating $env_path" ; exit 1)
-	[ ${setx:-no} = yes ] && set -x
+	[ $setx = yes ] && set -x
 	cd $climaf_label/tests
 	./launch_tests_with_coverage.sh 1 3 "$test_modules" > $log 2>&1
 	[ $? -ne 0 ] && echo "General CliMAF tests did not succeed - see $log" && exit 1
 	./launch_tests_with_coverage.sh 1 3 "$graphic_modules" 0 spirit_IMv7 >> $log 2>&1
 	[ $? -ne 0 ] && echo "CliMAF tests for graphics did not succeed - see $log" && exit 1
 	echo -e "\t OK"
-	[ ${setx:-no} = yes ] && set +x
+	[ $setx = yes ] && set +x
 	conda deactivate
-	[ ${setx:-no} = yes ] && set -x
+	[ $setx = yes ] && set -x
     fi
     chmod -f g+w $climaf_dir $log
     #
@@ -239,63 +258,79 @@ if [ $climaf_install = yes ] || [ $env_install = yes -a ${env_create:-no} != add
 	$dir/climaf_notebook_template > $nb_path
     chmod +x $nb_path
     [ $writeable = yes ] && chmod -f g+w $nb_path 2>/dev/null
-else
-    echo Will copy existing CliMAF module at $module_path
-    cp $module_ref_path $module_path
+elif [ $env_install = yes ]; then
+    if [ $module_ref_path != $module_path ] ; then 
+	echo -e "\tCopying existing CliMAF Module at $module_path"
+	cp $module_ref_path $module_path
+    fi
 fi
 
+cd $cwd
+
 if [ $cesmep_install = yes ] ; then
-    cesmep_subdir=C-ESM-EP_tmp
-    echo -e "\tInstalling C-ESM-EP code and launching a reference comparison"
-    #echo "-------------------------------------------------------------"
-    echo -e "\t\tCloning C-ESM-EP branch $cesmep_branch"
-    mkdir -p $cesmep_dir
-    cd $cesmep_dir
-    rm -fR $cesmep_subdir
+    cesmep_test_dir=$(pwd)/C-ESM-EP_test_dir
+    rm -fR $cesmep_test_dir
+    #
+    echo -e "\tCloning C-ESM-EP code in $cesmep_test_dir"
     log=$(pwd)/cesmep_install.log
-    git clone -b $cesmep_branch $cesmep_repository $cesmep_subdir #> $log 2>&1
-    [ $? -ne 0 ] && echo "Issue cloning C-ESM-EP - See $log" && exit 1
-    [ $writeable = yes ] && chmod -f -R g+w $cesmep_subdir 2>/dev/null
+    git clone -c advice.detachedHead=false -b $cesmep_branch \
+	$cesmep_repository $cesmep_test_dir >$log 2>&1
+    [ $? -ne 0 ] && echo "\t\tIssue cloning C-ESM-EP - see $log" && exit 1
+    rm $log
+    [ $writeable = yes ] && chmod -f -R g+w $cesmep_test_dir 2>/dev/null
     #
-    #
-    cd $cesmep_subdir
-    echo -e "\t\tCreating the setenv file you should use, at: "
-    echo -e "\t\t\t$(pwd)/setenv_C-ESM-EP.sh "
+    cd $cesmep_test_dir
     sed -i -e "s^emodule=.*^emodule=$module_path^g"  setenv_C-ESM-EP.sh
     export CESMEP_CLIMAF_CACHE
     #
-    [ ${setx:-no} = yes ] && set +x    
+    # Want to make sure that created module alone is enough for a successful run
+    [ $setx = yes ] && set +x    
     module -s purge 
     PYTHONPATH="" 
     module -s load $module_path
-    [ ${setx:-no} = yes ] && set -x
+    [ $setx = yes ] && set -x
     #
-    echo -e -n "\t\tLaunching run_C-ESM-EP.py with arg 'url'..."
-    # Want to make sure that created module alone is enough for a successful run
+    echo -e -n "\tLaunching run_C-ESM-EP.py with arg 'url'..."
     python run_C-ESM-EP.py standard_comparison url > $log
-    [ $? -ne 0 ] && echo -e "\nIssue - see $log" && exit 1
+    [ $? -ne 0 ] && echo -e "\n\t\tIssue - see $log" && exit 1
     echo -e "OK"
     #
-    if [ -f tests/check_ref_comparison.sh ] ; then 
-	echo -e "\t\tChecking results for reference_comparison \n"
-	tests/check_ref_comparison.sh $reference_comparison $reference_results $email
+    # cesmep_test = yes IS NOT YET VALIDATED ! An agreement on ref comparison is missing
+    if [ $cesmep_test = yes ] ; then
+	if [ -f tests/check_ref_comparison.sh ] ; then 
+	    echo -e "\t\tChecking results for reference_comparison \n"
+	    tests/check_ref_comparison.sh $reference_comparison $reference_results $email
+	fi
+    
+	./launch_test_comparison.sh test_comparison reference_comparison
+	[ $? -ne 0 ] && echo "Issue running test comparison- see above" && exit 1
+    
+	echo
+	echo "---------------------------------------------------------------------------------"
+	echo -e "\tPlease check completion of the jobs listed above, and have a look at the results"
+	echo -e "\tAfter job completion, you may also launch this command :"
+	echo -e "\t\t$(pwd)/compare_results.sh"
+	echo
     fi
-    
-    # ./launch_test_comparison.sh test_comparison reference_comparison
-    # [ $? -ne 0 ] && echo "Issue - see above" && exit 1
-    
-    # echo
-    # echo "---------------------------------------------------------------------------------"
-    # echo -e "\tPlease check completion of the jobs listed above, and have a look at the results"
-    # echo -e "\tAfter job completion, you may also launch this command :"
-    # echo -e "\t\t$(pwd)/compare_results.sh"
-    # echo
-    # echo -e "\tAnd dont forget to manage temporary directories : "
-    # echo -e "\t\t- $(pwd) "
-    # echo -e "\t\t- $CESMEP_CLIMAF_CACHE"
-    # chmod -f g+w $log $cesmep_dir $cesmep_dir/$cesmep_subdir
-else
-    exit 0
+    echo -e "\tDon't forget to manage (erase) temporary directories : "
+    echo -e "\t\t- $(pwd) "
+    echo -e "\t\t- $CESMEP_CLIMAF_CACHE"
+    chmod -f g+w $log $cesmep_test_dir
+    #
+    # Finishing install. Use again git clone for getting a clean source tree
+    #
+    cd ..
+    echo -e "\tInstalling C-ESM-EP code at $cesmep_dir"
+    #rm -fR $cesmep_dir
+    log=$(pwd)/cesmep_install.log
+    git clone -c advice.detachedHead=false -b $cesmep_branch \
+	$cesmep_repository $cesmep_dir #> $log 2>&1
+    [ $? -ne 0 ]  && echo "Issue cloning C-ESM-EP " && exit 1
+    #rm $log
+    echo -e "\tCreating the setenv file you should use, at: "
+    echo -e "\t\t$(pwd)/setenv_C-ESM-EP.sh "
+    cp $cesmep_test_dir/setenv_C-ESM-EP.sh  . 
+    [ $writeable = yes ] && chmod -f -R g+w $cesmep_dir 2>/dev/null
 fi
 
 
